@@ -39,22 +39,22 @@ func NewPostgresDB() *PostgresDB {
 	}
 }
 
-func (db *PostgresDB) Enqueue(job Job) error {
+func (db *PostgresDB) Enqueue(ctx context.Context, job Job) error {
 	// Implement the logic to enqueue a job into the PostgreSQL database
 	return nil
 }
 
-func (db *PostgresDB) Claim() ([]Job, error) {
+func (db *PostgresDB) Claim(ctx context.Context) ([]Job, error) {
 	// Implement the logic to claim jobs from the PostgreSQL database
 	return nil, nil
 }
 
-func (db *PostgresDB) Clean() error {
+func (db *PostgresDB) Clean(ctx context.Context) error {
 	// Implement the logic to clean up finished or dead jobs from the PostgreSQL database
 	return nil
 }
 
-func (db *PostgresDB) Reclaim() error {
+func (db *PostgresDB) Reclaim(ctx context.Context) error {
 	// Implement the logic to reclaim jobs that have exceeded their lease deadline
 	return nil
 }

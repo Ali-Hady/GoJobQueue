@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"time"
 	"uuid"
 )
@@ -31,8 +32,8 @@ type Job struct {
 }
 
 type JobQueue interface {
-	Enqueue(job Job) error
-	Claim() ([]Job, error)
-	Clean() error
-	Reclaim() error
+	Enqueue(ctx context.Context, job Job) error
+	Claim(ctx context.Context) ([]Job, error)
+	Clean(ctx context.Context) error
+	Reclaim(ctx context.Context) error
 }

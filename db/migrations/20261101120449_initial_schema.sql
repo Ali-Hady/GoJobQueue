@@ -34,5 +34,5 @@ CREATE TABLE job_payloads (
 );
 
 -- +goose Down
-DeLETE TABLE job_payloads;
-DELETE TABLE jobs;
+DROP TABLE job_payloads;
+DROP TABLE jobs;
