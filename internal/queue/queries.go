@@ -129,4 +129,39 @@ const (
 		SELECT job_id, endpoint, idempotency_key
 		FROM expired_reclaim
 	`
+
+	CleanQuery = `
+		WITH clean_batch AS (
+			SELECT job_id
+			FROM jobs
+			WHERE state IN (@successful_state, @dead_state)
+			AND finished_at <= now() - @cleanup_age::interval
+			ORDER BY finished_at ASC, job_id ASC
+			LIMIT @cleanup_limit
+			FOR UPDATE SKIP LOCKED
+		)
+		DELETE FROM jobs j
+		USING clean_batch cb
+		WHERE j.job_id = cb.job_id
+		RETURNING j.job_id, j.endpoint, j.idempotency_key
+	`
+
+	WriteBackQuery = `
+		WITH writeback_jobs AS (
+			UPDATE jobs 
+			SET 
+				state = @result_state,
+				updated_at = now(),
+				finished_at = @finished_at
+			WHERE job_id = @job_id AND attempt_number = @attempt_number AND state = @running_state
+			RETURNING job_id, endpoint, idempotency_key
+		)
+		UPDATE attempts
+		SET
+			finished_at = @finished_at,
+			outcome = @outcome
+		WHERE job_id = @job_id
+			AND attempt_number = @attempt_number
+			AND outcome = @running_outcome
+	`
 )
