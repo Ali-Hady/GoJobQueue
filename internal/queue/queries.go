@@ -77,14 +77,14 @@ const (
 		JOIN job_payloads p ON p.job_id = c.job_id;
 	`
 
-	// CTE for the sweeper to reclaim jobs that have exceeded their lease deadlines
 	ReclaimQuery = `
 		WITH initial_sweep AS (
 			SELECT job_id
 			FROM jobs
-			WHERE state = @running_state
-			AND lease_deadline <= now()
-			ORDER BY lease_deadline ASC
+			WHERE
+				(state = @running_state AND lease_deadline <= now())
+				OR state = @pending_retry_state
+			ORDER BY COALESCE(lease_deadline, updated_at) ASC, job_id ASC
 			LIMIT @sweep_limit
 			FOR UPDATE SKIP LOCKED
 		),
@@ -93,16 +93,18 @@ const (
 			SET
 				state = CASE
 					WHEN j.attempt_number < j.max_attempts THEN @waiting_state
-					ELSE @dead_state
+					ELSE @failed_state
 				END,
 				updated_at = now(),
 				lease_deadline = NULL,
 				run_at = CASE
-					WHEN j.attempt_number < j.max_attempts THEN now() + INTERVAL '1 minute'
+					WHEN j.attempt_number < j.max_attempts
+						THEN now() + @reclaim_interval::interval
 					ELSE j.run_at
 				END,
 				sort_at = CASE
-					WHEN j.attempt_number < j.max_attempts THEN now() + INTERVAL '1 minute'
+					WHEN j.attempt_number < j.max_attempts
+						THEN now() + @reclaim_interval::interval
 					ELSE j.sort_at
 				END,
 				finished_at = CASE
@@ -113,28 +115,66 @@ const (
 			WHERE j.job_id = s.job_id
 			AND j.state = @running_state
 			AND j.lease_deadline <= now()
-			RETURNING *
+			RETURNING
+				j.job_id, j.endpoint, j.idempotency_key,
+				j.attempt_number, j.state
+		),
+		retry_reclaim AS (
+			UPDATE jobs j
+			SET
+				state = CASE
+					WHEN j.attempt_number < j.max_attempts THEN @waiting_state
+					ELSE @failed_state
+				END,
+				updated_at = now(),
+				lease_deadline = NULL,
+				run_at = CASE
+					WHEN j.attempt_number < j.max_attempts
+						THEN now() + @reclaim_interval::interval
+					ELSE j.run_at
+				END,
+				sort_at = CASE
+					WHEN j.attempt_number < j.max_attempts
+						THEN now() + @reclaim_interval::interval
+					ELSE j.sort_at
+				END,
+				finished_at = CASE
+					WHEN j.attempt_number >= j.max_attempts THEN now()
+					ELSE NULL
+				END
+			FROM initial_sweep s
+			WHERE j.job_id = s.job_id
+			AND j.state = @pending_retry_state
+			RETURNING
+				j.job_id, j.endpoint, j.idempotency_key,
+				j.attempt_number, j.state
 		),
 		expired_attempts AS (
 			UPDATE attempts a
 			SET
 				finished_at = now(),
-				outcome = 'timed_out'
+				outcome = @timeout_outcome
 			FROM expired_reclaim er
 			WHERE a.job_id = er.job_id
 			AND a.attempt_number = er.attempt_number
-			AND a.outcome = 'running'
+			AND a.outcome = @running_outcome
 			RETURNING a.job_id
 		)
-		SELECT job_id, endpoint, idempotency_key
+		SELECT job_id
 		FROM expired_reclaim
+
+		UNION ALL
+
+		SELECT job_id
+		FROM retry_reclaim
 	`
 
+	// CTE for cleaning up old jobs that have been finished or dead for a certain amount of time
 	CleanQuery = `
 		WITH clean_batch AS (
 			SELECT job_id
 			FROM jobs
-			WHERE state IN (@successful_state, @dead_state)
+			WHERE state IN (@successful_state, @failed_state)
 			AND finished_at <= now() - @cleanup_age::interval
 			ORDER BY finished_at ASC, job_id ASC
 			LIMIT @cleanup_limit
@@ -146,22 +186,29 @@ const (
 		RETURNING j.job_id, j.endpoint, j.idempotency_key
 	`
 
+	// CTE for writing back the result of a job attempt, marking it as finished (successful or dead) and updating the outcome
 	WriteBackQuery = `
 		WITH writeback_jobs AS (
 			UPDATE jobs 
 			SET 
 				state = @result_state,
+				lease_deadline = NULL,
 				updated_at = now(),
-				finished_at = @finished_at
-			WHERE job_id = @job_id AND attempt_number = @attempt_number AND state = @running_state
-			RETURNING job_id, endpoint, idempotency_key
+				finished_at = CASE
+					WHEN @result_state = @successful_state THEN now()
+					ELSE NULL
+				END
+			WHERE job_id = @job_id
+			AND attempt_number = @attempt_number
+			AND state = @running_state
+			RETURNING job_id
 		)
 		UPDATE attempts
 		SET
-			finished_at = @finished_at,
+			finished_at = now(),
 			outcome = @outcome
 		WHERE job_id = @job_id
-			AND attempt_number = @attempt_number
-			AND outcome = @running_outcome
+		AND attempt_number = @attempt_number
+		AND outcome = @running_outcome
 	`
 )

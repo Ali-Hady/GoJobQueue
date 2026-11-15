@@ -2,24 +2,22 @@ package queue
 
 import (
 	"context"
+	"errors"
+	"time"
+	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 
 	"fmt"
 	"os"
 )
 
 type PostgresDB struct {
-	//ConnectionString string
 	Pool *pgxpool.Pool
 }
 
 func NewPostgresDB() *PostgresDB {
-	if err := godotenv.Load(); err != nil {
-		fmt.Printf("Error loading .env file: %v\n, using os env vars instead", err)
-	}
-
 	user := os.Getenv("POSTGRES_USER")
 	password := os.Getenv("POSTGRES_PASSWORD")
 	host := os.Getenv("POSTGRES_HOST")
@@ -39,22 +37,160 @@ func NewPostgresDB() *PostgresDB {
 	}
 }
 
-func (db *PostgresDB) Enqueue(ctx context.Context, job Job) error {
-	// Implement the logic to enqueue a job into the PostgreSQL database
-	return nil
+func (db *PostgresDB) Enqueue(ctx context.Context, job Job) (uuid.UUID, error) {
+	args := pgx.NamedArgs{
+		"priority":        job.Priority,
+		"run_at":          job.Run_at,
+		"sort_at":         job.Sort_at,
+		"max_attempts":    job.Max_attempts,
+		"endpoint":        job.Endpoint,
+		"idempotency_key": job.Idempotency_key,
+		"payload":         job.Payload,
+	}
+
+	var jobID uuid.UUID
+	err := db.Pool.QueryRow(ctx, EnqueueQuery, args).Scan(&jobID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil(), ErrDuplicateJob
+		}
+
+		return uuid.Nil(), err
+	}
+
+	return jobID, nil
 }
 
-func (db *PostgresDB) Claim(ctx context.Context) ([]Job, error) {
-	// Implement the logic to claim jobs from the PostgreSQL database
-	return nil, nil
+func (db *PostgresDB) Claim(ctx context.Context, claimLimit int, leaseDeadline time.Time) ([]Job, error) {
+	args := pgx.NamedArgs{
+		"waiting_state":  JobStateWaiting,
+		"running_state":  JobStateRunning,
+		"claim_limit":    claimLimit,
+		"lease_deadline": leaseDeadline,
+	}
+
+	rows, err := db.Pool.Query(ctx, ClaimQuery, args)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	res := make([]Job, 0, claimLimit)
+	for rows.Next() {
+		job := Job{}
+		err := rows.Scan(
+			&job.ID,
+			&job.Endpoint,
+			&job.Idempotency_key,
+			&job.Payload,
+			&job.Priority,
+			&job.Attempt_number,
+			&job.Max_attempts,
+			&job.Lease_deadline,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		res = append(res, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }
 
-func (db *PostgresDB) Clean(ctx context.Context) error {
-	// Implement the logic to clean up finished or dead jobs from the PostgreSQL database
-	return nil
+func (db *PostgresDB) Reclaim(ctx context.Context, sweepLimit int, reclaimInterval time.Duration) ([]uuid.UUID, error) {
+	args := pgx.NamedArgs{
+		"running_state":       JobStateRunning,
+		"waiting_state":       JobStateWaiting,
+		"pending_retry_state": JobStatePendingRetry,
+		"failed_state":        JobStateFailed,
+		"timeout_outcome":     AttemptOutcomeTimedOut,
+		"running_outcome":     AttemptOutcomeRunning,
+		"sweep_limit":         sweepLimit,
+		"reclaim_interval":    reclaimInterval.String(),
+	}
+
+	rows, err := db.Pool.Query(ctx, ReclaimQuery, args)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	res := make([]uuid.UUID, 0, sweepLimit)
+	for rows.Next() {
+		var jobID uuid.UUID
+		err := rows.Scan(&jobID)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, jobID)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }
 
-func (db *PostgresDB) Reclaim(ctx context.Context) error {
-	// Implement the logic to reclaim jobs that have exceeded their lease deadline
+func (db *PostgresDB) Clean(ctx context.Context, cleanLimit int, age time.Duration) ([]Job, error) {
+	args := pgx.NamedArgs{
+		"successful_state": JobStateFinished,
+		"dead_state":       JobStateFailed,
+		"cleanup_age":      age.String(),
+		"cleanup_limit":    cleanLimit,
+	}
+
+	rows, err := db.Pool.Query(ctx, CleanQuery, args)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	res := make([]Job, 0, cleanLimit)
+	for rows.Next() {
+		job := Job{}
+		err := rows.Scan(
+			&job.ID,
+			&job.Endpoint,
+			&job.Idempotency_key,
+		)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return res, nil
+}
+
+func (db *PostgresDB) WriteBack(ctx context.Context, wbArgs WriteBackArgs) error {
+	args := pgx.NamedArgs{
+		"job_id":          wbArgs.JobID,
+		"attempt_number":  wbArgs.AttemptNumber,
+		"result_state":    wbArgs.ResultState,
+		"outcome":         wbArgs.Outcome,
+		"running_state":   JobStateRunning,
+		"running_outcome": AttemptOutcomeRunning,
+	}
+
+	res, err := db.Pool.Exec(ctx, WriteBackQuery, args)
+	if err != nil {
+		return err
+	}
+
+	if res.RowsAffected() == 0 {
+		return StaleWriteBackErr
+	}
+
 	return nil
 }
