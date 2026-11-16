@@ -12,7 +12,7 @@ type Outcome string
 const (
 	JobStateWaiting        JobState = "waiting"
 	JobStateRunning        JobState = "running"
-	JobStateFinished       JobState = "succeeded"
+	JobStateSucceeded      JobState = "succeeded"
 	JobStateFailed         JobState = "failed"
 	JobStatePendingRetry   JobState = "pending_retry"
 	AttemptOutcomeSuccess  Outcome  = "succeeded"
@@ -22,19 +22,19 @@ const (
 )
 
 type Job struct {
-	ID              uuid.UUID
-	State           JobState
-	Priority        int
-	Run_at          time.Time
-	Sort_at         time.Time
-	Lease_deadline  time.Time
-	Attempt_number  int
-	Max_attempts    int
-	Endpoint        string
-	Idempotency_key string
-	Created_at      time.Time
-	Updated_at      time.Time
-	Payload         []byte
+	ID             uuid.UUID
+	State          JobState
+	Priority       int
+	RunAt          time.Time
+	SortAt         time.Time
+	LeaseDeadline  time.Time
+	AttemptNumber  int
+	MaxAttempts    int
+	Endpoint       string
+	IdempotencyKey string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Payload        []byte
 }
 
 type JobQueue interface {

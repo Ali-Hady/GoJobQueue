@@ -77,6 +77,8 @@ const (
 		JOIN job_payloads p ON p.job_id = c.job_id;
 	`
 
+	// CTE for reclaiming jobs that have been running for too long (past their lease deadline)
+	//  or are pending retry, and marking them as waiting or failed based on their attempt count
 	ReclaimQuery = `
 		WITH initial_sweep AS (
 			SELECT job_id

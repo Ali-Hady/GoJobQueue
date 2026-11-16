@@ -40,11 +40,11 @@ func NewPostgresDB() *PostgresDB {
 func (db *PostgresDB) Enqueue(ctx context.Context, job Job) (uuid.UUID, error) {
 	args := pgx.NamedArgs{
 		"priority":        job.Priority,
-		"run_at":          job.Run_at,
-		"sort_at":         job.Sort_at,
-		"max_attempts":    job.Max_attempts,
+		"run_at":          job.RunAt,
+		"sort_at":         job.SortAt,
+		"max_attempts":    job.MaxAttempts,
 		"endpoint":        job.Endpoint,
-		"idempotency_key": job.Idempotency_key,
+		"idempotency_key": job.IdempotencyKey,
 		"payload":         job.Payload,
 	}
 
@@ -81,12 +81,12 @@ func (db *PostgresDB) Claim(ctx context.Context, claimLimit int, leaseDeadline t
 		err := rows.Scan(
 			&job.ID,
 			&job.Endpoint,
-			&job.Idempotency_key,
+			&job.IdempotencyKey,
 			&job.Payload,
 			&job.Priority,
-			&job.Attempt_number,
-			&job.Max_attempts,
-			&job.Lease_deadline,
+			&job.AttemptNumber,
+			&job.MaxAttempts,
+			&job.LeaseDeadline,
 		)
 
 		if err != nil {
@@ -140,8 +140,8 @@ func (db *PostgresDB) Reclaim(ctx context.Context, sweepLimit int, reclaimInterv
 
 func (db *PostgresDB) Clean(ctx context.Context, cleanLimit int, age time.Duration) ([]Job, error) {
 	args := pgx.NamedArgs{
-		"successful_state": JobStateFinished,
-		"dead_state":       JobStateFailed,
+		"successful_state": JobStateSucceeded,
+		"failed_state":     JobStateFailed,
 		"cleanup_age":      age.String(),
 		"cleanup_limit":    cleanLimit,
 	}
@@ -158,7 +158,7 @@ func (db *PostgresDB) Clean(ctx context.Context, cleanLimit int, age time.Durati
 		err := rows.Scan(
 			&job.ID,
 			&job.Endpoint,
-			&job.Idempotency_key,
+			&job.IdempotencyKey,
 		)
 		if err != nil {
 			return nil, err
