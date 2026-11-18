@@ -3,7 +3,7 @@ Project go_jobqueue {
   Note: '''
     The migration SQL is the source of truth. This diagram is hand-synced from it.
     DBML cannot express CHECK constraints or partial index predicates, so they live in notes.
-    Attempt history is not stored; it goes to structured logs (job_id, attempt_number, outcome, duration, error).
+    Attempt history is stored in the attempts table: one row per attempt, opened at claim and closed on completion, failure, or sweep.
   '''
 }
 
@@ -14,7 +14,7 @@ Table jobs {
   run_at          timestamptz [not null, default: `now()`, note: 'Scheduled "not before" time. DB clock. Rewritten by the sweeper on reschedule/backoff']
   sort_at         timestamptz [not null, note: 'run_at + priority offset, set in the same statement as run_at from the same now(). CHECK sort_at >= run_at. Claim ordering key. No default on purpose']
   lease_deadline  timestamptz [note: 'Set while running, NULL otherwise. CHECK (state = running) = (lease_deadline IS NOT NULL)']
-  attempt_number  integer     [not null, default: 0, note: 'Attempts started; incremented at claim. Fencing token for complete/fail/sweep. CHECK attempt_number <= max_attempts']
+  attempt_number  integer     [not null, default: 0, note: 'Attempts started; incremented at claim, in the same transaction that inserts the matching attempts row. Fencing token for complete/fail/sweep. CHECK attempt_number <= max_attempts']
   max_attempts    integer     [not null, default: 7, note: 'CHECK 1..10']
   endpoint        text        [not null]
   idempotency_key text        [note: 'Nullable. Unique together with endpoint']
@@ -31,7 +31,7 @@ Table jobs {
     Claim contract: jobs are claimed in (sort_at, job_id) order, best effort under concurrency.
     The design relies on sort_at >= run_at, so ineligible jobs never precede eligible ones.
     Terminal rows (succeeded, dead) stay in the table: succeeded keeps idempotency valid, dead is the dead-letter queue.
-    No cleaner in v1; old rows are removed manually by a DBA query.
+    No cleaner in v1; old rows are removed manually by a DBA query. Deleting a job also deletes its payload and attempts (ON DELETE CASCADE).
   '''
 }
 
@@ -42,4 +42,24 @@ Table job_payloads {
   Note: 'Inserted in the same transaction as its jobs row, job first. Kept separate to keep hot job rows narrow.'
 }
 
+Table attempts {
+  job_id              uuid        [not null]
+  attempt_number      integer     [not null, note: 'CHECK >= 1. Equals jobs.attempt_number at claim time']
+  started_at          timestamptz [not null, default: `now()`]
+  finished_at         timestamptz [note: 'NULL while running. CHECK (outcome = running) = (finished_at IS NULL)']
+  outcome             text        [not null, default: 'running', note: 'CHECK: running | succeeded | failed | timed_out']
+  dispatcher_response text
+  handler_response    text
+
+  indexes {
+    (job_id, attempt_number) [pk]
+  }
+
+  Note: '''
+    One row per attempt. Opened at claim, closed by the dispatcher or by the sweeper.
+    CHECKs live in the migration SQL.
+  '''
+}
+
 Ref: job_payloads.job_id - jobs.job_id [delete: cascade]
+Ref: attempts.job_id > jobs.job_id [delete: cascade]
