@@ -2,23 +2,33 @@ package engine
 
 import (
 	"bytes"
-	"errors"
+	"context"
+	"fmt"
+	"io"
 	"net/http"
-	"time"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
 
 type Dispatcher struct {
 	job    queue.Job
-	queue  queue.JobQueue
-	client http.Client
+	client *http.Client
 }
 
-func (d *Dispatcher) Dispatch() error {
-	req, err := http.NewRequest("POST", d.job.Endpoint, bytes.NewReader(d.job.Payload))
+type DispatcherError struct {
+	JobID      string
+	StatusCode int
+	Body       string
+	Err        error
+}
+
+func (d *Dispatcher) Dispatch(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.job.Endpoint, bytes.NewReader(d.job.Payload))
 	if err != nil {
-		return err
+		return &DispatcherError{
+			JobID: d.job.ID.String(),
+			Err:   err,
+		}
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -28,23 +38,42 @@ func (d *Dispatcher) Dispatch() error {
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return err
+		return &DispatcherError{
+			JobID: d.job.ID.String(),
+			Err:   err,
+		}
 	}
 	defer resp.Body.Close()
+	// Ensure the body is consumed up to 60KB to allow connection reuse
+	// the server shouldn't send more than 60KB of data for an error response, but we limit it just in case
+	defer io.Copy(io.Discard, io.LimitReader(resp.Body, 60*1024))
 
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("failed to dispatch job: " + resp.Status)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		trBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096)) // Limit to 4KB for error message
+		return &DispatcherError{
+			JobID:      d.job.ID.String(),
+			StatusCode: resp.StatusCode,
+			Body:       string(trBody),
+		}
 	}
 
 	return nil
 }
 
-func StartDispatcher(job queue.Job, queue queue.JobQueue) error {
-	d := &Dispatcher{
-		job:    job,
-		queue:  queue,
-		client: http.Client{Timeout: time.Second * 20},
+func (e *DispatcherError) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("Failed to dispatch job %s: %v", e.JobID, e.Err)
 	}
+	return fmt.Sprintf("Failed to dispatch job %s: %d - %s", e.JobID, e.StatusCode, e.Body)
+}
 
-	return d.Dispatch()
+func (e *DispatcherError) Unwrap() error {
+	return e.Err
+}
+
+func NewDispatcher(job queue.Job, client *http.Client) *Dispatcher {
+	return &Dispatcher{
+		job:    job,
+		client: client,
+	}
 }
