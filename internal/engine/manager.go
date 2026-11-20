@@ -1,17 +1,62 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
 
 type QueueManager struct {
-	queue queue.JobQueue
+	queue  queue.JobQueue
+	config EngineConfig
+	client *http.Client
 }
 
-func NewQueueManager(q queue.JobQueue) *QueueManager {
+func NewQueueManager(q queue.JobQueue, config EngineConfig) *QueueManager {
+	client := &http.Client{
+		Timeout: config.leaseDuration - 1*time.Second, // Set timeout slightly less than lease duration to avoid dispatching after lease expires
+	}
 	return &QueueManager{
-		queue: q,
+		queue:  q,
+		config: config,
+		client: client,
 	}
 }
 
-//func (qm *QueueManager) Claim
+func (qm *QueueManager) Claim(ctx context.Context) error {
+	jobs, err := qm.queue.Claim(ctx, qm.config.claimLimit, time.Now().Add(qm.config.leaseDuration))
+	if err != nil {
+		return err
+	}
+
+	for i := range jobs {
+		job := jobs[i]
+		dispatcher := NewDispatcher(job, qm.client)
+		go func() {
+			err := dispatcher.Dispatch(ctx)
+			var dErr *DispatcherError
+			if errors.As(err, &dErr) {
+
+				wbArgs := queue.WriteBackArgs{
+					JobID:         job.ID,
+					AttemptNumber: job.AttemptNumber,
+					ResultState:   queue.JobStateFailed,
+					Outcome:       queue.AttemptOutcomeFailed,
+				}
+
+				if dErr.Err != nil {
+					wbArgs.DispatcherResponse = dErr.Error()
+				} else {
+					wbArgs.HandlerResponse = dErr.Error()
+				}
+
+				qm.queue.WriteBack(ctx, wbArgs)
+			}
+		}()
+	}
+
+	return nil
+}

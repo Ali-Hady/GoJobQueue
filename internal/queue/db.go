@@ -175,12 +175,14 @@ func (db *PostgresDB) Clean(ctx context.Context, cleanLimit int, age time.Durati
 
 func (db *PostgresDB) WriteBack(ctx context.Context, wbArgs WriteBackArgs) error {
 	args := pgx.NamedArgs{
-		"job_id":          wbArgs.JobID,
-		"attempt_number":  wbArgs.AttemptNumber,
-		"result_state":    wbArgs.ResultState,
-		"outcome":         wbArgs.Outcome,
-		"running_state":   JobStateRunning,
-		"running_outcome": AttemptOutcomeRunning,
+		"job_id":              wbArgs.JobID,
+		"attempt_number":      wbArgs.AttemptNumber,
+		"result_state":        wbArgs.ResultState,
+		"outcome":             wbArgs.Outcome,
+		"running_state":       JobStateRunning,
+		"running_outcome":     AttemptOutcomeRunning,
+		"dispatcher_response": wbArgs.DispatcherResponse,
+		"handler_response":    wbArgs.HandlerResponse,
 	}
 
 	res, err := db.Pool.Exec(ctx, WriteBackQuery, args)

@@ -209,6 +209,8 @@ const (
 		SET
 			finished_at = now(),
 			outcome = @outcome
+			dispatcher_response = @dispatcher_response
+			handler_response = @handler_response
 		WHERE job_id = @job_id
 		AND attempt_number = @attempt_number
 		AND outcome = @running_outcome

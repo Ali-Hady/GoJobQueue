@@ -46,8 +46,10 @@ type JobQueue interface {
 }
 
 type WriteBackArgs struct {
-	JobID         uuid.UUID
-	AttemptNumber int
-	ResultState   JobState
-	Outcome       Outcome
+	JobID              uuid.UUID
+	AttemptNumber      int
+	ResultState        JobState
+	Outcome            Outcome
+	DispatcherResponse string
+	HandlerResponse    string
 }
