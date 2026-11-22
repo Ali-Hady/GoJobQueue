@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -13,11 +14,12 @@ type QueueManager struct {
 	queue  queue.JobQueue
 	config EngineConfig
 	client *http.Client
+	logger *slog.Logger
 }
 
 func NewQueueManager(q queue.JobQueue, config EngineConfig) *QueueManager {
 	client := &http.Client{
-		Timeout: config.leaseDuration - 1*time.Second, // Set timeout slightly less than lease duration to avoid dispatching after lease expires
+		Timeout: config.handlerTimeout,
 	}
 	return &QueueManager{
 		queue:  q,
@@ -43,7 +45,7 @@ func (qm *QueueManager) Claim(ctx context.Context) error {
 				wbArgs := queue.WriteBackArgs{
 					JobID:         job.ID,
 					AttemptNumber: job.AttemptNumber,
-					ResultState:   queue.JobStateFailed,
+					ResultState:   queue.JobStatePendingRetry,
 					Outcome:       queue.AttemptOutcomeFailed,
 				}
 
@@ -53,7 +55,15 @@ func (qm *QueueManager) Claim(ctx context.Context) error {
 					wbArgs.HandlerResponse = dErr.Error()
 				}
 
-				qm.queue.WriteBack(ctx, wbArgs)
+				err := qm.queue.WriteBack(ctx, wbArgs)
+				if err != nil {
+					qm.logger.Error(
+						"Failed to write back job failure",
+						"job_id", job.ID,
+						"attempt_number", job.AttemptNumber,
+						"error", err,
+					)
+				}
 			}
 		}()
 	}

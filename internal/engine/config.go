@@ -8,4 +8,5 @@ type EngineConfig struct {
 	reclaimInterval time.Duration
 	cleanupAge      time.Duration
 	cleanupLimit    int
+	handlerTimeout  time.Duration
 }
