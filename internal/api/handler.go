@@ -1,0 +1,71 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"github.com/Ali-Hady/GoJobQueue/internal/queue"
+)
+
+type APIHandler struct {
+	queue  queue.JobQueue
+	logger *slog.Logger
+}
+
+func NewAPIHandler(q queue.JobQueue, logger *slog.Logger) *APIHandler {
+	return &APIHandler{
+		queue:  q,
+		logger: logger,
+	}
+}
+
+func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024) // Limit request body to 1MB
+	var job EnqueueRequest
+
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields() // Disallow unknown fields in the JSON payload
+
+	if err := dec.Decode(&job); err != nil {
+		var mxErr *http.MaxBytesError
+		if errors.Is(err, io.EOF) {
+			http.Error(w, "Request body must not be empty", http.StatusBadRequest)
+			return
+		} else if errors.As(err, &mxErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
+		return
+	}
+
+	if err := job.Validate(); err != nil {
+		h.logger.Error("Validation error", "error", err)
+		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	id, err := h.queue.Enqueue(r.Context(), job.ToJob())
+	if err != nil {
+		h.logger.Error("Failed to enqueue job", "error", err)
+		http.Error(w, "Failed to enqueue job", http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"job_id": id.String(),
+	})
+}

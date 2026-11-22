@@ -5,3 +5,5 @@ reclaim-interval = "6 s"
 cleanup-age = "1 d"
 cleanup-limit = 50
 handler-timeout = "3 s"
+default-max-attempts = 3
+max-allowed-attempts = 10

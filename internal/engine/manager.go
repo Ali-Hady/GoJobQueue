@@ -17,7 +17,7 @@ type QueueManager struct {
 	logger *slog.Logger
 }
 
-func NewQueueManager(q queue.JobQueue, config EngineConfig) *QueueManager {
+func NewQueueManager(q queue.JobQueue, config EngineConfig, logger *slog.Logger) *QueueManager {
 	client := &http.Client{
 		Timeout: config.handlerTimeout,
 	}
@@ -25,6 +25,7 @@ func NewQueueManager(q queue.JobQueue, config EngineConfig) *QueueManager {
 		queue:  q,
 		config: config,
 		client: client,
+		logger: logger,
 	}
 }
 
