@@ -10,9 +10,10 @@ func (err *ValidationError) Error() string {
 }
 
 type EnqueueRequest struct {
-	Priority       int    `json:"priority"`
-	MaxAttempts    *int   `json:"max_attempts"`
-	Endpoint       string `json:"endpoint"`
-	IdempotencyKey string `json:"idempotency_key"`
-	Payload        []byte `json:"payload"`
+	Priority           int    `json:"priority"`
+	MaxAttempts        *int   `json:"max_attempts"`
+	Endpoint           string `json:"endpoint"`
+	IdempotencyKey     string `json:"idempotency_key"`
+	Payload            []byte `json:"payload"`
+	defaultMaxAttempts int
 }

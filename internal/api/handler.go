@@ -7,18 +7,21 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/Ali-Hady/GoJobQueue/internal/config"
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
 
 type APIHandler struct {
 	queue  queue.JobQueue
 	logger *slog.Logger
+	config config.Engine
 }
 
-func NewAPIHandler(q queue.JobQueue, logger *slog.Logger) *APIHandler {
+func NewAPIHandler(q queue.JobQueue, logger *slog.Logger, config config.Engine) *APIHandler {
 	return &APIHandler{
 		queue:  q,
 		logger: logger,
+		config: config,
 	}
 }
 
@@ -47,6 +50,8 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
 		return
 	}
+
+	job.defaultMaxAttempts = h.config.DefaultMaxAttempts
 
 	if err := job.Validate(); err != nil {
 		h.logger.Error("Validation error", "error", err)

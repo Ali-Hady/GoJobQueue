@@ -1,6 +1,8 @@
 package api
 
-import "github.com/Ali-Hady/GoJobQueue/internal/queue"
+import (
+	"github.com/Ali-Hady/GoJobQueue/internal/queue"
+)
 
 func (req *EnqueueRequest) Validate() error {
 	if req == nil {
@@ -10,10 +12,17 @@ func (req *EnqueueRequest) Validate() error {
 		}
 	}
 
-	if req.Priority < 0 {
-		return &ValidationError{Field: "priority", Message: "must be a non-negative integer"}
+	var mxAttempts int
+	if req.MaxAttempts == nil {
+		mxAttempts = req.defaultMaxAttempts
+	} else {
+		mxAttempts = *req.MaxAttempts
 	}
-	if *req.MaxAttempts <= 0 || *req.MaxAttempts > 20 {
+
+	if req.Priority <= 0 || req.Priority > 3 {
+		return &ValidationError{Field: "priority", Message: "must be a non-negative integer between 1 and 3"}
+	}
+	if mxAttempts <= 0 || mxAttempts > 20 {
 		return &ValidationError{Field: "max_attempts", Message: "must be a positive integer between 1 and 20"}
 	}
 	if req.Endpoint == "" {
