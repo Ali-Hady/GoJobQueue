@@ -7,19 +7,20 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Ali-Hady/GoJobQueue/internal/config"
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
 
 type QueueManager struct {
 	queue  queue.JobQueue
-	config EngineConfig
+	config config.Engine
 	client *http.Client
 	logger *slog.Logger
 }
 
-func NewQueueManager(q queue.JobQueue, config EngineConfig, logger *slog.Logger) *QueueManager {
+func NewQueueManager(q queue.JobQueue, config config.Engine, logger *slog.Logger) *QueueManager {
 	client := &http.Client{
-		Timeout: config.handlerTimeout,
+		Timeout: config.HandlerTimeout,
 	}
 	return &QueueManager{
 		queue:  q,
@@ -30,7 +31,7 @@ func NewQueueManager(q queue.JobQueue, config EngineConfig, logger *slog.Logger)
 }
 
 func (qm *QueueManager) Claim(ctx context.Context) error {
-	jobs, err := qm.queue.Claim(ctx, qm.config.claimLimit, time.Now().Add(qm.config.leaseDuration))
+	jobs, err := qm.queue.Claim(ctx, qm.config.ClaimLimit, time.Now().Add(qm.config.LeaseDuration))
 	if err != nil {
 		return err
 	}
