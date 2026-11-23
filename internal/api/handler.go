@@ -46,7 +46,8 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
 		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
 		return
 	}
