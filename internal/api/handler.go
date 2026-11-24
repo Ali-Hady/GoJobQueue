@@ -48,6 +48,12 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); err != io.EOF {
+		var mxErr *http.MaxBytesError
+		if errors.As(err, &mxErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+
 		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
 		return
 	}
