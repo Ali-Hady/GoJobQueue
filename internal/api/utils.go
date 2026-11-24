@@ -2,6 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"net/netip"
+	"net/url"
+	"strings"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
@@ -22,6 +25,10 @@ func (req *EnqueueRequest) Validate() error {
 			Field:   "request",
 			Message: "must not be nil",
 		}
+	}
+
+	if err := ValidateEndpoint(req.Endpoint); err != nil {
+		return &ValidationError{Field: "endpoint", Message: err.Error()}
 	}
 
 	if req.Priority <= 0 || req.Priority > 3 {
@@ -51,4 +58,71 @@ func (req *EnqueueRequest) ToJob() queue.Job {
 		IdempotencyKey: req.IdempotencyKey,
 		Payload:        req.Payload,
 	}
+}
+
+func ValidateEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+
+	if err != nil {
+		return &ValidationError{Field: "endpoint", Message: "must be a valid URL"}
+	}
+
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return &ValidationError{Field: "endpoint", Message: "must be a valid HTTP or HTTPS URL"}
+	}
+
+	if u.Host == "" || u.Hostname() == "" {
+		return &ValidationError{Field: "endpoint", Message: "must have a valid host"}
+	}
+
+	if u.User != nil {
+		return &ValidationError{Field: "endpoint", Message: "must not contain user info"}
+	}
+
+	if u.Fragment != "" {
+		return &ValidationError{Field: "endpoint", Message: "must not contain a fragment"}
+	}
+
+	// Normalize the hostname by removing any trailing dot and converting to lowercase
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return &ValidationError{Field: "endpoint", Message: "must have a valid host"}
+	}
+
+	// Block localhost names, including subdomains.
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return &ValidationError{Field: "endpoint", Message: "must not be a localhost URL"}
+	}
+
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !IsAllowedDestinationIP(ip) {
+			return &ValidationError{Field: "endpoint", Message: "must be a public IP address"}
+		}
+	}
+
+	if port := u.Port(); port != "" {
+		switch port {
+		case "80", "443":
+			// Allowed default HTTP(S) ports.
+		default:
+			return &ValidationError{Field: "endpoint", Message: "port" + port + " is not allowed"}
+		}
+	}
+
+	return nil
+}
+
+func IsAllowedDestinationIP(ip netip.Addr) bool {
+	if ip.Is4In6() {
+		ip = ip.Unmap()
+	}
+
+	return ip.IsValid() &&
+		ip.IsGlobalUnicast() &&
+		!ip.IsPrivate() &&
+		!ip.IsLoopback() &&
+		!ip.IsLinkLocalUnicast() &&
+		!ip.IsLinkLocalMulticast() &&
+		!ip.IsMulticast() &&
+		!ip.IsUnspecified()
 }
