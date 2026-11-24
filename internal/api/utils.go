@@ -1,8 +1,20 @@
 package api
 
 import (
+	"encoding/json"
+
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
+
+func (req *EnqueueRequest) SetDefaultValues() {
+	if req.Payload == nil {
+		req.Payload = json.RawMessage("{}") // Set to empty JSON object if not provided
+	}
+
+	if req.MaxAttempts == nil {
+		req.MaxAttempts = &req.defaultMaxAttempts
+	}
+}
 
 func (req *EnqueueRequest) Validate() error {
 	if req == nil {
@@ -12,17 +24,10 @@ func (req *EnqueueRequest) Validate() error {
 		}
 	}
 
-	var mxAttempts int
-	if req.MaxAttempts == nil {
-		mxAttempts = req.defaultMaxAttempts
-	} else {
-		mxAttempts = *req.MaxAttempts
-	}
-
 	if req.Priority <= 0 || req.Priority > 3 {
 		return &ValidationError{Field: "priority", Message: "must be a non-negative integer between 1 and 3"}
 	}
-	if mxAttempts <= 0 || mxAttempts > 20 {
+	if *req.MaxAttempts <= 0 || *req.MaxAttempts > 20 {
 		return &ValidationError{Field: "max_attempts", Message: "must be a positive integer between 1 and 20"}
 	}
 	if req.Endpoint == "" {
@@ -31,16 +36,17 @@ func (req *EnqueueRequest) Validate() error {
 	if req.IdempotencyKey == "" {
 		return &ValidationError{Field: "idempotency_key", Message: "must not be empty"}
 	}
-	if req.Payload == nil {
-		return &ValidationError{Field: "payload", Message: "must not be nil"}
+	if !json.Valid(req.Payload) {
+		return &ValidationError{Field: "payload", Message: "must be valid JSON"}
 	}
+
 	return nil
 }
 
 func (req *EnqueueRequest) ToJob() queue.Job {
 	return queue.Job{
 		Priority:       req.Priority,
-		MaxAttempts:    *req.MaxAttempts,
+		MaxAttempts:    *req.MaxAttempts, // ptr to int
 		Endpoint:       req.Endpoint,
 		IdempotencyKey: req.IdempotencyKey,
 		Payload:        req.Payload,

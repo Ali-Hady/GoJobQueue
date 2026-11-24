@@ -54,6 +54,8 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 
 	job.defaultMaxAttempts = h.config.DefaultMaxAttempts
 
+	job.SetDefaultValues()
+
 	if err := job.Validate(); err != nil {
 		h.logger.Error("Validation error", "error", err)
 		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
