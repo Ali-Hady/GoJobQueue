@@ -50,6 +50,6 @@ type WriteBackArgs struct {
 	AttemptNumber      int
 	ResultState        JobState
 	Outcome            Outcome
-	DispatcherResponse string
-	HandlerResponse    string
+	DispatcherResponse *string
+	HandlerResponse    *string
 }

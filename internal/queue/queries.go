@@ -191,9 +191,13 @@ const (
 	// CTE for writing back the result of a job attempt, marking it as finished (successful or dead) and updating the outcome
 	WriteBackQuery = `
 		WITH writeback_jobs AS (
-			UPDATE jobs 
-			SET 
-				state = @result_state,
+			UPDATE jobs
+			SET
+				state = CASE
+					WHEN @result_state = @successful_state
+						THEN @successful_state
+					ELSE @pending_retry_state
+				END,
 				lease_deadline = NULL,
 				updated_at = now(),
 				finished_at = CASE
@@ -208,9 +212,13 @@ const (
 		UPDATE attempts
 		SET
 			finished_at = now(),
-			outcome = @outcome
-			dispatcher_response = @dispatcher_response
-			handler_response = @handler_response
+			outcome = @outcome,
+			dispatcher_response = COALESCE(
+				@dispatcher_response, dispatcher_response
+			),
+			handler_response = COALESCE(
+				@handler_response, handler_response
+			)
 		WHERE job_id = @job_id
 		AND attempt_number = @attempt_number
 		AND outcome = @running_outcome

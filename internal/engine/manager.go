@@ -45,16 +45,20 @@ func (qm *QueueManager) Claim(ctx context.Context) error {
 			if errors.As(err, &dErr) {
 
 				wbArgs := queue.WriteBackArgs{
-					JobID:         job.ID,
-					AttemptNumber: job.AttemptNumber,
-					ResultState:   queue.JobStatePendingRetry,
-					Outcome:       queue.AttemptOutcomeFailed,
+					JobID:              job.ID,
+					AttemptNumber:      job.AttemptNumber,
+					ResultState:        queue.JobStatePendingRetry,
+					Outcome:            queue.AttemptOutcomeFailed,
+					DispatcherResponse: nil,
+					HandlerResponse:    nil,
 				}
 
 				if dErr.Err != nil {
-					wbArgs.DispatcherResponse = dErr.Error()
+					e := dErr.Err.Error()
+					wbArgs.DispatcherResponse = &e
 				} else {
-					wbArgs.HandlerResponse = dErr.Error()
+					e := dErr.Error()
+					wbArgs.HandlerResponse = &e
 				}
 
 				err := qm.queue.WriteBack(ctx, wbArgs)

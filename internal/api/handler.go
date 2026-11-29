@@ -83,3 +83,21 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 		"job_id": id.String(),
 	})
 }
+
+func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
+	var wbArgsReq *JobUpdateRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&wbArgsReq); err != nil {
+		h.logger.Error("Failed to decode request body", "error", err)
+		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err := h.queue.WriteBack(r.Context(), wbArgsReq.ToWBArgs()); err != nil {
+		h.logger.Error("Failed to update job", "error", err)
+		http.Error(w, "Failed to update job", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}

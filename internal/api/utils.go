@@ -60,6 +60,15 @@ func (req *EnqueueRequest) ToJob() queue.Job {
 	}
 }
 
+func (req *JobUpdateRequest) ToWBArgs() queue.WriteBackArgs {
+	return queue.WriteBackArgs{
+		JobID:           req.JobID,
+		ResultState:     req.ResultState,
+		Outcome:         req.Outcome,
+		HandlerResponse: req.HandlerResponse,
+	}
+}
+
 func ValidateEndpoint(endpoint string) error {
 	u, err := url.Parse(endpoint)
 
@@ -118,11 +127,11 @@ func IsAllowedDestinationIP(ip netip.Addr) bool {
 	}
 
 	return ip.IsValid() &&
-		ip.IsGlobalUnicast() &&
-		!ip.IsPrivate() &&
-		!ip.IsLoopback() &&
-		!ip.IsLinkLocalUnicast() &&
-		!ip.IsLinkLocalMulticast() &&
-		!ip.IsMulticast() &&
-		!ip.IsUnspecified()
+		ip.IsGlobalUnicast() && // Ensure it's a global unicast address
+		!ip.IsPrivate() && // Exclude private IP ranges
+		!ip.IsLoopback() && // Exclude loopback addresses
+		!ip.IsLinkLocalUnicast() && // Exclude link-local unicast addresses
+		!ip.IsLinkLocalMulticast() && // Exclude link-local multicast addresses
+		!ip.IsMulticast() && // Exclude multicast addresses
+		!ip.IsUnspecified() // Exclude unspecified addresses
 }
