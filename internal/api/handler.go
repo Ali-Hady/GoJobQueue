@@ -85,19 +85,46 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
-	var wbArgsReq *JobUpdateRequest
+	var req JobUpdateRequest
 
-	if err := json.NewDecoder(r.Body).Decode(&wbArgsReq); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024)
+
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+
 		h.logger.Error("Failed to decode request body", "error", err)
-		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
+		http.Error(w, "Invalid request payload", http.StatusBadRequest)
 		return
 	}
 
-	if err := h.queue.WriteBack(r.Context(), wbArgsReq.ToWBArgs()); err != nil {
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		http.Error(w, "Request must contain exactly one JSON value", http.StatusBadRequest)
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err := h.queue.WriteBack(r.Context(), req.ToWBArgs()); err != nil {
+		if errors.Is(err, queue.StaleWriteBackErr) {
+			h.logger.Warn("Stale write-back attempt", "error", err)
+			http.Error(w, "Stale write-back attempt", http.StatusConflict)
+			return
+		}
+
 		h.logger.Error("Failed to update job", "error", err)
 		http.Error(w, "Failed to update job", http.StatusInternalServerError)
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusNoContent)
 }

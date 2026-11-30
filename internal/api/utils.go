@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"uuid"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
@@ -115,6 +116,61 @@ func ValidateEndpoint(endpoint string) error {
 			// Allowed default HTTP(S) ports.
 		default:
 			return &ValidationError{Field: "endpoint", Message: "port" + port + " is not allowed"}
+		}
+	}
+
+	return nil
+}
+
+func (req *JobUpdateRequest) Validate() error {
+	if req == nil {
+		return &ValidationError{
+			Field:   "request",
+			Message: "must not be nil",
+		}
+	}
+
+	if req.JobID == uuid.Nil() {
+		return &ValidationError{Field: "job_id", Message: "must not be empty"}
+	}
+
+	if req.ResultState != queue.JobStateSucceeded &&
+		req.ResultState != queue.JobStateFailed {
+		return &ValidationError{
+			Field:   "result_state",
+			Message: "must be either 'succeeded' or 'failed'",
+		}
+	}
+
+	if req.Outcome != queue.AttemptOutcomeSuccess &&
+		req.Outcome != queue.AttemptOutcomeFailed {
+		return &ValidationError{
+			Field:   "outcome",
+			Message: "must be either 'succeeded' or 'failed'",
+		}
+	}
+
+	if req.HandlerResponse == nil {
+		return &ValidationError{
+			Field:   "handler_response",
+			Message: "must not be nil",
+		}
+	}
+
+	// Cross-field validation
+	if req.ResultState == queue.JobStateSucceeded &&
+		req.Outcome != queue.AttemptOutcomeSuccess {
+		return &ValidationError{
+			Field:   "outcome",
+			Message: "must be 'succeeded' when result_state is 'succeeded'",
+		}
+	}
+
+	if req.ResultState == queue.JobStateFailed &&
+		req.Outcome != queue.AttemptOutcomeFailed {
+		return &ValidationError{
+			Field:   "outcome",
+			Message: "must be 'failed' when result_state is 'failed'",
 		}
 	}
 
