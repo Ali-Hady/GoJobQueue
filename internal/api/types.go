@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"uuid"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
@@ -26,7 +25,6 @@ type EnqueueRequest struct {
 }
 
 type JobUpdateRequest struct {
-	JobID           uuid.UUID      `json:"job_id" validate:"required"`
 	ResultState     queue.JobState `json:"result_state" validate:"required,oneof=succeeded failed"`
 	Outcome         queue.Outcome  `json:"outcome" validate:"required,oneof=succeeded failed"`
 	HandlerResponse *string        `json:"handler_response" validate:"required"`

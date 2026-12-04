@@ -61,9 +61,10 @@ func (req *EnqueueRequest) ToJob() queue.Job {
 	}
 }
 
-func (req *JobUpdateRequest) ToWBArgs() queue.WriteBackArgs {
+func (req *JobUpdateRequest) ToWBArgs(jobID uuid.UUID, attemptNumber int) queue.WriteBackArgs {
 	return queue.WriteBackArgs{
-		JobID:           req.JobID,
+		JobID:           jobID,
+		AttemptNumber:   attemptNumber,
 		ResultState:     req.ResultState,
 		Outcome:         req.Outcome,
 		HandlerResponse: req.HandlerResponse,
@@ -122,7 +123,7 @@ func ValidateEndpoint(endpoint string) error {
 	return nil
 }
 
-func (req *JobUpdateRequest) Validate() error {
+func (req *JobUpdateRequest) Validate(jobId uuid.UUID) error {
 	if req == nil {
 		return &ValidationError{
 			Field:   "request",
@@ -130,7 +131,7 @@ func (req *JobUpdateRequest) Validate() error {
 		}
 	}
 
-	if req.JobID == uuid.Nil() {
+	if jobId == uuid.Nil() {
 		return &ValidationError{Field: "job_id", Message: "must not be empty"}
 	}
 

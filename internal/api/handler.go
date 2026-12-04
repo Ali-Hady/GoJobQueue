@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"uuid"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/config"
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
@@ -87,6 +89,18 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
 	var req JobUpdateRequest
 
+	jobID, err := uuid.Parse(r.PathValue("job_id"))
+	if err != nil {
+		http.Error(w, "Invalid job_id in URL", http.StatusBadRequest)
+		return
+	}
+
+	attemptNumber, err := strconv.Atoi(r.PathValue("attempt_number"))
+	if err != nil {
+		http.Error(w, "Invalid attempt_number in URL", http.StatusBadRequest)
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024)
 
 	dec := json.NewDecoder(r.Body)
@@ -109,12 +123,12 @@ func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := req.Validate(); err != nil {
+	if err := req.Validate(jobID); err != nil {
 		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	if err := h.queue.WriteBack(r.Context(), req.ToWBArgs()); err != nil {
+	if err := h.queue.WriteBack(r.Context(), req.ToWBArgs(jobID, attemptNumber)); err != nil {
 		if errors.Is(err, queue.StaleWriteBackErr) {
 			h.logger.Warn("Stale write-back attempt", "error", err)
 			http.Error(w, "Stale write-back attempt", http.StatusConflict)
@@ -127,4 +141,12 @@ func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *APIHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"status": "healthy",
+	})
 }
