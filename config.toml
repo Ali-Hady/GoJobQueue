@@ -1,4 +1,5 @@
 [engine]
+claim-imterval = "0.5 s"
 claim-limit = 50
 lease-duration = "5 s"
 reclaim-interval = "6 s"

@@ -196,3 +196,7 @@ func (db *PostgresDB) WriteBack(ctx context.Context, wbArgs WriteBackArgs) error
 
 	return nil
 }
+
+func (db *PostgresDB) Close() {
+	db.Pool.Close()
+}
