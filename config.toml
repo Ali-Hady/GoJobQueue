@@ -1,10 +1,10 @@
 [engine]
-claim-imterval = "0.5 s"
+claim-interval = "0.5s"
 claim-limit = 50
-lease-duration = "5 s"
-reclaim-interval = "6 s"
-cleanup-age = "1 d"
+lease-duration = "5s"
+reclaim-interval = "6s"
+cleanup-age = "24h"
 cleanup-limit = 50
-handler-timeout = "3 s"
+handler-timeout = "3s"
 default-max-attempts = 3
 max-allowed-attempts = 10

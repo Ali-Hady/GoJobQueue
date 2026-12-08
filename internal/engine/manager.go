@@ -77,6 +77,20 @@ func (qm *QueueManager) Claim(ctx context.Context) error {
 	return nil
 }
 
-// func (qm *QueueManager) Start(ctx context.Context) error {
+func (qm *QueueManager) Run(ctx context.Context) error {
+	ti := qm.config.ClaimInterval * time.Second
+	qm.logger.Info("Queue manager started", "claim_interval", ti.String(), "claim_limit", qm.config.ClaimLimit, "lease_duration", qm.config.LeaseDuration.String())
+	tck := time.NewTicker(ti)
+	defer tck.Stop()
 
-// }
+	for {
+		select {
+		case <-tck.C:
+			if err := qm.Claim(ctx); err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
