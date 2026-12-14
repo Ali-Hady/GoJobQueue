@@ -31,19 +31,24 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024) // Limit request body to 1MB
 	var job EnqueueRequest
 
+	h.logger.Info("Service Recieved an Enqueue Request", "src", r.RemoteAddr)
+
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields() // Disallow unknown fields in the JSON payload
 
 	if err := dec.Decode(&job); err != nil {
 		var mxErr *http.MaxBytesError
 		if errors.Is(err, io.EOF) {
+			h.logger.Error("Error on decoding json: empty req", "error", err)
 			http.Error(w, "Request body must not be empty", http.StatusBadRequest)
 			return
 		} else if errors.As(err, &mxErr) {
+			h.logger.Error("Error on decoding json: req too large", "error", err)
 			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 
+		h.logger.Error("Error on decoding json: request payload invalid", "error", err)
 		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -52,10 +57,12 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 	if err := dec.Decode(&extra); err != io.EOF {
 		var mxErr *http.MaxBytesError
 		if errors.As(err, &mxErr) {
+			h.logger.Error("Error on decoding json: req too large", "error", err)
 			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 
+		h.logger.Error("Error on decoding json: multiple json objects", "error", err)
 		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
 		return
 	}
@@ -68,6 +75,10 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("Validation error", "error", err)
 		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
 		return
+	} else {
+		h.logger.Info("Job is valid",
+			"src", r.RemoteAddr, "idempotency-key", job.IdempotencyKey, "endpoint", job.Endpoint,
+			"payload", job.Payload)
 	}
 
 	id, err := h.queue.Enqueue(r.Context(), job.ToJob())

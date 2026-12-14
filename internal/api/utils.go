@@ -100,10 +100,12 @@ func ValidateEndpoint(endpoint string) error {
 		return &ValidationError{Field: "endpoint", Message: "must have a valid host"}
 	}
 
-	// Block localhost names, including subdomains.
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return &ValidationError{Field: "endpoint", Message: "must not be a localhost URL"}
-	}
+	/*
+		// Block localhost names, including subdomains.
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return &ValidationError{Field: "endpoint", Message: "must not be a localhost URL"}
+		}
+	*/
 
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if !IsAllowedDestinationIP(ip) {
@@ -113,7 +115,7 @@ func ValidateEndpoint(endpoint string) error {
 
 	if port := u.Port(); port != "" {
 		switch port {
-		case "80", "443":
+		case "80", "443", "5080":
 			// Allowed default HTTP(S) ports.
 		default:
 			return &ValidationError{Field: "endpoint", Message: "port" + port + " is not allowed"}

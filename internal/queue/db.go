@@ -3,6 +3,8 @@ package queue
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"time"
 	"uuid"
 
@@ -18,15 +20,15 @@ type PostgresDB struct {
 }
 
 func NewPostgresDB() *PostgresDB {
-	user := os.Getenv("POSTGRES_USER")
-	password := os.Getenv("POSTGRES_PASSWORD")
-	host := os.Getenv("POSTGRES_HOST")
-	port := os.Getenv("POSTGRES_PORT")
-	dbname := os.Getenv("POSTGRES_DB")
 
-	connStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s", user, password, host, port, dbname)
+	u := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD")),
+		Host:   net.JoinHostPort(os.Getenv("POSTGRES_HOST"), os.Getenv("POSTGRES_PORT")),
+		Path:   os.Getenv("POSTGRES_DB"),
+	}
 
-	dbpool, err := pgxpool.New(context.Background(), connStr)
+	dbpool, err := pgxpool.New(context.Background(), u.String())
 	if err != nil {
 		fmt.Printf("Unable to connect to database: %v\n", err)
 		os.Exit(1)

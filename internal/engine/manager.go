@@ -22,6 +22,9 @@ func NewQueueManager(q queue.JobQueue, config config.Engine, logger *slog.Logger
 	client := &http.Client{
 		Timeout: config.HandlerTimeout,
 	}
+
+	logger.Info("Queue Manager Configs", "claim-interval", config.ClaimInterval)
+
 	return &QueueManager{
 		queue:  q,
 		config: config,
@@ -78,7 +81,7 @@ func (qm *QueueManager) Claim(ctx context.Context) error {
 }
 
 func (qm *QueueManager) Run(ctx context.Context) error {
-	ti := qm.config.ClaimInterval * time.Second
+	ti := qm.config.ClaimInterval
 	qm.logger.Info("Queue manager started", "claim_interval", ti.String(), "claim_limit", qm.config.ClaimLimit, "lease_duration", qm.config.LeaseDuration.String())
 	tck := time.NewTicker(ti)
 	defer tck.Stop()
