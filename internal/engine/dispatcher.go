@@ -48,7 +48,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context) error {
 		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.job.Endpoint, bytes.NewReader(json.RawMessage(data)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.job.Endpoint, bytes.NewReader(data))
 	if err != nil {
 		return &DispatcherError{
 			JobID: d.job.ID.String(),
@@ -58,8 +58,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context) error {
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Job-ID", d.job.ID.String())
-	req.Header.Set("Job-Idempotency-Key", d.job.IdempotencyKey)
-	req.Header.Set("Job-Endpoint", d.job.Endpoint)
 
 	resp, err := d.client.Do(req)
 	if err != nil {
