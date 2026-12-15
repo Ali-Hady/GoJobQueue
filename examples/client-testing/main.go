@@ -61,6 +61,8 @@ func HTMLUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid Job Payload", http.StatusBadRequest)
 	}
 
+	fmt.Printf("job content: %v", job)
+
 	var p map[string]any
 	if err := json.Unmarshal(job.Payload, &p); err != nil {
 		fmt.Printf("error marshaling nested json (job.payload) %v\n", err)

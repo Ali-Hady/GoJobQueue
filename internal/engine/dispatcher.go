@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,8 +23,32 @@ type DispatcherError struct {
 	Err        error
 }
 
+type DispatchableJob struct {
+	Priority       int             `json:"priority"`
+	MaxAttempts    *int            `json:"max_attempts"` // Pointer to int to allow detection of whether it was set or not
+	Endpoint       string          `json:"endpoint"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	Payload        json.RawMessage `json:"payload"`
+}
+
 func (d *Dispatcher) Dispatch(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.job.Endpoint, bytes.NewReader(d.job.Payload))
+	djob := DispatchableJob{
+		Priority:       d.job.Priority,
+		MaxAttempts:    &d.job.MaxAttempts,
+		Endpoint:       d.job.Endpoint,
+		IdempotencyKey: d.job.IdempotencyKey,
+		Payload:        d.job.Payload,
+	}
+
+	data, err := json.Marshal(djob)
+	if err != nil {
+		return &DispatcherError{
+			JobID: d.job.ID.String(),
+			Err:   err,
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.job.Endpoint, bytes.NewReader(json.RawMessage(data)))
 	if err != nil {
 		return &DispatcherError{
 			JobID: d.job.ID.String(),
