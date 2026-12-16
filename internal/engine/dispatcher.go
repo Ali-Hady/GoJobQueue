@@ -26,6 +26,7 @@ type DispatcherError struct {
 type DispatchableJob struct {
 	Priority       int             `json:"priority"`
 	MaxAttempts    *int            `json:"max_attempts"` // Pointer to int to allow detection of whether it was set or not
+	AttemptNumber  int             `json:"attempt_number"`
 	Endpoint       string          `json:"endpoint"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	Payload        json.RawMessage `json:"payload"`
@@ -35,6 +36,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context) error {
 	djob := DispatchableJob{
 		Priority:       d.job.Priority,
 		MaxAttempts:    &d.job.MaxAttempts,
+		AttemptNumber:  d.job.AttemptNumber,
 		Endpoint:       d.job.Endpoint,
 		IdempotencyKey: d.job.IdempotencyKey,
 		Payload:        d.job.Payload,

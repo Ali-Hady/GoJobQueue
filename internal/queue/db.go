@@ -185,6 +185,8 @@ func (db *PostgresDB) WriteBack(ctx context.Context, wbArgs WriteBackArgs) error
 		"running_outcome":     AttemptOutcomeRunning,
 		"dispatcher_response": wbArgs.DispatcherResponse,
 		"handler_response":    wbArgs.HandlerResponse,
+		"successful_state":    JobStateSucceeded,
+		"pending_retry_state": JobStatePendingRetry,
 	}
 
 	res, err := db.Pool.Exec(ctx, WriteBackQuery, args)
