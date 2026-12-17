@@ -8,3 +8,7 @@ cleanup-limit = 50
 handler-timeout = "3s"
 default-max-attempts = 3
 max-allowed-attempts = 10
+
+[api]
+allow-local-hosts = true
+allow-all-ports = true

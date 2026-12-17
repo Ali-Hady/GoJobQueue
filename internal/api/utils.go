@@ -20,7 +20,7 @@ func (req *EnqueueRequest) SetDefaultValues() {
 	}
 }
 
-func (req *EnqueueRequest) Validate() error {
+func (req *EnqueueRequest) Validate(allowLocalHosts, AllowAllPorts bool) error {
 	if req == nil {
 		return &ValidationError{
 			Field:   "request",
@@ -28,7 +28,7 @@ func (req *EnqueueRequest) Validate() error {
 		}
 	}
 
-	if err := ValidateEndpoint(req.Endpoint); err != nil {
+	if err := ValidateEndpoint(req.Endpoint, allowLocalHosts, AllowAllPorts); err != nil {
 		return &ValidationError{Field: "endpoint", Message: err.Error()}
 	}
 
@@ -71,7 +71,7 @@ func (req *JobUpdateRequest) ToWBArgs(jobID uuid.UUID, attemptNumber int) queue.
 	}
 }
 
-func ValidateEndpoint(endpoint string) error {
+func ValidateEndpoint(endpoint string, allowLocalHosts, AllowAllPorts bool) error {
 	u, err := url.Parse(endpoint)
 
 	if err != nil {
@@ -100,12 +100,12 @@ func ValidateEndpoint(endpoint string) error {
 		return &ValidationError{Field: "endpoint", Message: "must have a valid host"}
 	}
 
-	/*
+	if allowLocalHosts == false {
 		// Block localhost names, including subdomains.
 		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 			return &ValidationError{Field: "endpoint", Message: "must not be a localhost URL"}
 		}
-	*/
+	}
 
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if !IsAllowedDestinationIP(ip) {
@@ -114,11 +114,13 @@ func ValidateEndpoint(endpoint string) error {
 	}
 
 	if port := u.Port(); port != "" {
-		switch port {
-		case "80", "443", "5080":
-			// Allowed default HTTP(S) ports.
-		default:
-			return &ValidationError{Field: "endpoint", Message: "port" + port + " is not allowed"}
+		if AllowAllPorts == false {
+			switch port {
+			case "80", "443":
+				// Allowed default HTTP(S) ports.
+			default:
+				return &ValidationError{Field: "endpoint", Message: "port" + port + " is not allowed"}
+			}
 		}
 	}
 

@@ -43,7 +43,7 @@ func main() {
 	go manager.Run(context.Background())
 
 	apiLogger := logger.With("component", "API_handler")
-	apiHandler := api.NewAPIHandler(db, apiLogger, cfg.Engine)
+	apiHandler := api.NewAPIHandler(db, apiLogger, cfg.HandlerConfig())
 	mux := api.NewRouter(apiHandler)
 	http.ListenAndServe(os.Getenv("SERVER_ADDR"), mux)
 }

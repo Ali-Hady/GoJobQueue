@@ -16,10 +16,10 @@ import (
 type APIHandler struct {
 	queue  queue.JobQueue
 	logger *slog.Logger
-	config config.Engine
+	config config.APIHandlerConfig
 }
 
-func NewAPIHandler(q queue.JobQueue, logger *slog.Logger, config config.Engine) *APIHandler {
+func NewAPIHandler(q queue.JobQueue, logger *slog.Logger, config config.APIHandlerConfig) *APIHandler {
 	return &APIHandler{
 		queue:  q,
 		logger: logger,
@@ -124,7 +124,7 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) error {
 	job.defaultMaxAttempts = h.config.DefaultMaxAttempts
 
 	job.SetDefaultValues()
-	if err := job.Validate(); err != nil {
+	if err := job.Validate(h.config.AllowLocalHosts, h.config.AllowAllPorts); err != nil {
 		return &APIError{
 			Status:        http.StatusBadRequest,
 			Message:       "Validation error: " + err.Error(),
