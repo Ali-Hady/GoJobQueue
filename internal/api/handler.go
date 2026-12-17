@@ -27,54 +27,110 @@ func NewAPIHandler(q queue.JobQueue, logger *slog.Logger, config config.Engine) 
 	}
 }
 
-func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024) // Limit request body to 1MB
-	var job EnqueueRequest
+func MakeHandler(h AppHandler, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := h(w, r); err != nil {
+			var e *APIError
+			if errors.As(err, &e) {
+				logger.Error(e.LoggerMessage, "Status Code", e.Status, "Error", e.Err)
+				if err := writeJSON(w, e.Status, e); err != nil {
+					logger.Error("Error writing or marshalling json", "error", err)
+					http.Error(w, "Error Occurred", http.StatusInternalServerError)
+				}
+			}
+		}
+	}
+}
 
-	h.logger.Info("Service Recieved an Enqueue Request", "src", r.RemoteAddr)
+func writeJSON(w http.ResponseWriter, status int, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+
+	if _, err := w.Write(data); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, error) {
+	var dst T
+	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024) // Limit request body to 1MB
 
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields() // Disallow unknown fields in the JSON payload
 
-	if err := dec.Decode(&job); err != nil {
+	if err := dec.Decode(&dst); err != nil {
 		var mxErr *http.MaxBytesError
 		if errors.Is(err, io.EOF) {
-			h.logger.Error("Error on decoding json: empty req", "error", err)
-			http.Error(w, "Request body must not be empty", http.StatusBadRequest)
-			return
+			return dst, &APIError{
+				Status:        http.StatusBadRequest,
+				Message:       "Request body must not be empty",
+				LoggerMessage: "Error on decoding json: empty req",
+				Err:           err,
+			}
 		} else if errors.As(err, &mxErr) {
-			h.logger.Error("Error on decoding json: req too large", "error", err)
-			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
-			return
+			return dst, &APIError{
+				Status:        http.StatusRequestEntityTooLarge,
+				Message:       "Request body too large",
+				LoggerMessage: "Error on decoding json: req too large",
+				Err:           err,
+			}
 		}
 
-		h.logger.Error("Error on decoding json: request payload invalid", "error", err)
-		http.Error(w, "Invalid request payload: "+err.Error(), http.StatusBadRequest)
-		return
+		return dst, &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Invalid request payload: " + err.Error(),
+			LoggerMessage: "Error on decoding json: request payload invalid",
+			Err:           err,
+		}
 	}
 
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); err != io.EOF {
 		var mxErr *http.MaxBytesError
 		if errors.As(err, &mxErr) {
-			h.logger.Error("Error on decoding json: req too large", "error", err)
-			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
-			return
+			return dst, &APIError{
+				Status:        http.StatusRequestEntityTooLarge,
+				Message:       "Request body too large",
+				LoggerMessage: "Error on decoding json: req too large",
+				Err:           err,
+			}
 		}
 
-		h.logger.Error("Error on decoding json: multiple json objects", "error", err)
-		http.Error(w, "Request body must contain only one JSON value", http.StatusBadRequest)
-		return
+		return dst, &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Request body must contain only one JSON value",
+			LoggerMessage: "Error on decoding json: multiple json objects",
+			Err:           err,
+		}
+	}
+
+	return dst, nil
+}
+
+func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) error {
+	h.logger.Info("Service Recieved an Enqueue Request", "src", r.RemoteAddr)
+	job, err := decodeJSON[EnqueueRequest](w, r)
+	if err != nil {
+		return err
 	}
 
 	job.defaultMaxAttempts = h.config.DefaultMaxAttempts
 
 	job.SetDefaultValues()
-
 	if err := job.Validate(); err != nil {
-		h.logger.Error("Validation error", "error", err)
-		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
-		return
+		return &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Validation error: " + err.Error(),
+			LoggerMessage: "Validation error",
+			Err:           err,
+		}
 	} else {
 		h.logger.Info("Job is valid",
 			"src", r.RemoteAddr, "idempotency-key", job.IdempotencyKey, "endpoint", job.Endpoint,
@@ -83,81 +139,81 @@ func (h *APIHandler) Enqueue(w http.ResponseWriter, r *http.Request) {
 
 	id, err := h.queue.Enqueue(r.Context(), job.ToJob())
 	if err != nil {
-		h.logger.Error("Failed to enqueue job", "error", err)
-		http.Error(w, "Failed to enqueue job", http.StatusInternalServerError)
-
-		return
+		return &APIError{
+			Status:        http.StatusInternalServerError,
+			Message:       "Failed to enqueue job",
+			LoggerMessage: "Failed to enqueue job",
+			Err:           err,
+		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-
-	json.NewEncoder(w).Encode(map[string]string{
+	writeJSON(w, http.StatusCreated, map[string]string{
 		"job_id": id.String(),
 	})
+
+	return nil
 }
 
-func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) {
-	var req JobUpdateRequest
-
+func (h *APIHandler) UpdateJob(w http.ResponseWriter, r *http.Request) error {
 	jobID, err := uuid.Parse(r.PathValue("job_id"))
 	if err != nil {
-		http.Error(w, "Invalid job_id in URL", http.StatusBadRequest)
-		return
+		return &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Invalid job_id in URL",
+			LoggerMessage: "Invalid job_id in URL",
+			Err:           err,
+		}
 	}
 
 	attemptNumber, err := strconv.Atoi(r.PathValue("attempt_number"))
 	if err != nil {
-		http.Error(w, "Invalid attempt_number in URL", http.StatusBadRequest)
-		return
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, 1*1024*1024)
-
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(&req); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
-			return
+		return &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Invalid attempt_number in URL",
+			LoggerMessage: "Invalid attempt_number in URL",
+			Err:           err,
 		}
-
-		h.logger.Error("Failed to decode request body", "error", err)
-		http.Error(w, "Invalid request payload", http.StatusBadRequest)
-		return
 	}
 
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		http.Error(w, "Request must contain exactly one JSON value", http.StatusBadRequest)
-		return
+	req, derr := decodeJSON[JobUpdateRequest](w, r)
+	if derr != nil {
+		return derr
 	}
 
 	if err := req.Validate(jobID); err != nil {
-		http.Error(w, "Validation error: "+err.Error(), http.StatusBadRequest)
-		return
+		return &APIError{
+			Status:        http.StatusBadRequest,
+			Message:       "Validation error: " + err.Error(),
+			LoggerMessage: "Validation error: " + err.Error(),
+			Err:           err,
+		}
 	}
 
 	if err := h.queue.WriteBack(r.Context(), req.ToWBArgs(jobID, attemptNumber)); err != nil {
 		if errors.Is(err, queue.StaleWriteBackErr) {
-			h.logger.Warn("Stale write-back attempt", "error", err)
-			http.Error(w, "Stale write-back attempt", http.StatusConflict)
-			return
+			return &APIError{
+				Status:        http.StatusConflict,
+				Message:       "Stale write-back attempt",
+				LoggerMessage: "Stale write-back attempt",
+				Err:           err,
+			}
 		}
 
-		h.logger.Error("Failed to update job", "error", err)
-		http.Error(w, "Failed to update job", http.StatusInternalServerError)
-		return
+		return &APIError{
+			Status:        http.StatusInternalServerError,
+			Message:       "Failed to update job",
+			LoggerMessage: "Failed to update job",
+			Err:           err,
+		}
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusNoContent, nil)
+
+	return nil
 }
 
 func (h *APIHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{
+	writeJSON(w, http.StatusOK, map[string]string{
 		"status": "healthy",
 	})
 }

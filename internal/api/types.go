@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 
 	"github.com/Ali-Hady/GoJobQueue/internal/queue"
 )
@@ -29,3 +30,16 @@ type JobUpdateRequest struct {
 	Outcome         queue.Outcome  `json:"outcome" validate:"required,oneof=succeeded failed"`
 	HandlerResponse *string        `json:"handler_response" validate:"required"`
 }
+
+type APIError struct {
+	Status        int    `json:"-"`
+	Message       string `json:"error"`
+	LoggerMessage string `json:"-"`
+	Err           error  `json:"-"`
+}
+
+func (e *APIError) Error() string {
+	return e.Message
+}
+
+type AppHandler func(w http.ResponseWriter, r *http.Request) error
